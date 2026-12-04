@@ -607,7 +607,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 );
             }
             if missing_required {
-                println!("\nSome required tools are missing. On CachyOS/Arch: ./install-cachyos.sh --with-tools --with-aur");
+                println!("\nSome required tools are missing. On CachyOS/Arch: ./install.sh --with-tools --with-aur");
             }
         }
         Cmd::Selftest { out, cpu, presets } => selftest(&out, cpu, presets)?,
@@ -750,7 +750,6 @@ fn run(cli: Cli) -> AnyResult<()> {
                     }
                 }
                 None => {
-                    let settings = anvil_core::settings::Settings::load();
                     let mut hidden = 0;
                     for (id, origin) in store.ids() {
                         let p = store.resolve(id, None)?;
@@ -759,7 +758,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                         } else {
                             "built-in"
                         };
-                        match anvil_core::settings::encoder_available(p.video.encoder, &settings) {
+                        match anvil_core::settings::encoder_available(p.video.encoder) {
                             Ok(()) => println!("{id:<18} {:<9} {}  {}", tag, p.name, p.description),
                             Err(why) => {
                                 hidden += 1;
@@ -770,8 +769,8 @@ fn run(cli: Cli) -> AnyResult<()> {
                             }
                         }
                     }
-                    if hidden > 0 && !settings.hardware_encoders {
-                        println!("\nGPU encoders are off (CPU only): set hardware_encoders = true in ~/.config/anvil/settings.toml, or use the Tools page.");
+                    if hidden > 0 {
+                        println!("\nPresets marked not usable need an encoder or graphics card this machine does not have (see anvil tools).");
                     }
                 }
             }
@@ -906,10 +905,9 @@ rm -f base.hevc dv.hevc RPU.bin audio.ac3
 }
 
 fn selftest(out: &std::path::Path, cpu: bool, only: Vec<String>) -> AnyResult<()> {
-    use anvil_core::settings::{encoder_available, Settings};
+    use anvil_core::settings::encoder_available;
     let film = make_test_film(out)?;
     let store = preset_store()?;
-    let settings = Settings::load();
     let mut ids: Vec<String> = if only.is_empty() {
         ["fast-nvenc", "fast-qsv", "fast-amd", "fast-vaapi"]
             .iter()
@@ -931,7 +929,7 @@ fn selftest(out: &std::path::Path, cpu: bool, only: Vec<String>) -> AnyResult<()
     for id in ids {
         let p = store.resolve(&id, None)?;
         if only.is_empty() {
-            if let Err(why) = encoder_available(p.video.encoder, &settings) {
+            if let Err(why) = encoder_available(p.video.encoder) {
                 report.push(format!("-     {:<16} skipped: {why}", p.name));
                 continue;
             }

@@ -4,27 +4,20 @@
 //! the CLI and the install script.
 //!
 //! - `forge`: Forge mode (metalworking names in the interface).
-//! - `hardware_encoders`: whether GPU encoders are used at all. The install
-//!   script sets it to false when you choose CPU encoding only; GPU presets
-//!   are then hidden and no GPU checks run.
+//!
+//! Which encoders can be used is never a setting: it is worked out from the
+//! machine (the graphics cards present, the programs installed and a quick
+//! check that they start). Earlier versions had `hardware_encoders`, written
+//! by the install script; it is read and ignored, so an old "CPU only"
+//! answer cannot hide an encoder that is installed.
 
 use std::path::PathBuf;
 
 use crate::encoder::EncoderKind;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Settings {
     pub forge: bool,
-    pub hardware_encoders: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Settings {
-            forge: false,
-            hardware_encoders: true,
-        }
-    }
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -42,7 +35,6 @@ impl Settings {
         let d = Settings::default();
         Settings {
             forge: flag("forge", d.forge),
-            hardware_encoders: flag("hardware_encoders", d.hardware_encoders),
         }
     }
 
@@ -57,10 +49,8 @@ impl Settings {
         format!(
             "# Anvil settings\n\
              # Forge mode: metalworking names in the interface.\n\
-             forge = {}\n\
-             # GPU encoders (NVIDIA, Intel, AMD, VAAPI). false = CPU encoding only.\n\
-             hardware_encoders = {}\n",
-            self.forge, self.hardware_encoders
+             forge = {}\n",
+            self.forge
         )
     }
 
@@ -118,10 +108,7 @@ fn needed_gpu(kind: EncoderKind) -> Option<(&'static str, &'static str)> {
 
 /// Can this machine use the encoder? `Err` says why not. Quick: looks for
 /// the program (and, for VAAPI, a GPU render node); it does not start it.
-pub fn encoder_available(kind: EncoderKind, settings: &Settings) -> Result<(), String> {
-    if kind.is_hardware() && !settings.hardware_encoders {
-        return Err("GPU encoders are off (CPU encoding only)".into());
-    }
+pub fn encoder_available(kind: EncoderKind) -> Result<(), String> {
     if kind == EncoderKind::FfmpegVaapi && !std::path::Path::new("/dev/dri/renderD128").exists() {
         return Err("no GPU render node for VAAPI".into());
     }
@@ -231,23 +218,19 @@ mod tests {
     #[test]
     fn parse_and_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
-        let s = Settings::parse("forge = true\nhardware_encoders = false\n");
-        assert!(s.forge && !s.hardware_encoders);
+        let s = Settings::parse("forge = true\n");
+        assert!(s.forge);
         assert_eq!(Settings::parse(&s.to_toml()), s);
-        assert!(Settings::parse("forge = \"yes\"").hardware_encoders);
+        assert!(!Settings::parse("forge = \"yes\"").forge);
     }
 
     #[test]
-    fn cpu_only_hides_gpu_encoders() {
-        let cpu = Settings {
-            hardware_encoders: false,
-            ..Default::default()
-        };
-        assert!(encoder_available(EncoderKind::NvEncC, &cpu)
-            .unwrap_err()
-            .contains("CPU encoding only"));
-        // A CPU encoder is judged only by whether it is installed.
-        let r = encoder_available(EncoderKind::X265, &cpu);
+    fn old_cpu_only_setting_is_ignored() {
+        // Written by older install scripts; reality decides now.
+        let s = Settings::parse("forge = false\nhardware_encoders = false\n");
+        assert_eq!(s, Settings::default());
+        // An encoder is judged only by the machine.
+        let r = encoder_available(EncoderKind::X265);
         assert_eq!(r.is_ok(), crate::tools::which("x265").is_some());
     }
 }

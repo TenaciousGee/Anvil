@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Anvil contributors (see AUTHORS)
+//
+// Browse presets, see every resolved setting, and edit them: changes are
+// saved as your own preset that stores only what differs, plus rules that
+// adjust it per source. Mirrors PresetsPage.qml.
+
+import { ScrollView } from "std-widgets.slint";
+import {
+    Tokens, Prefs, Opt, Caption, PageHeader, Chip, PrimaryButton, IconButton, Toggle, Field,
+    Select, Card, CodeArea, PageScroll
+} from "widgets.slint";
+import { Job, Editor, App, PresetRow, FieldCell, OptCell, RuleRow } from "state.slint";
+
+component PresetCard inherits Rectangle {
+    in property <PresetRow> preset;
+    property <bool> is-selected: root.preset.id == App.selected-preset;
+    property <bool> in-use: root.preset.id == Job.preset;
+    border-radius: Tokens.radius;
+    background: root.is-selected ? Tokens.tint : (hover.has-hover ? Tokens.raised : Tokens.surface);
+    border-width: 1px;
+    border-color: root.is-selected ? Tokens.accent : Tokens.border;
+    animate background { duration: 120ms; }
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.preset.name;
+                color: Tokens.text;
+                font-size: Tokens.heading;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Chip {
+                text: root.in-use ? "in use" : (root.preset.unavailable != "" ? "not here" : root.preset.origin);
+                tone: root.in-use ? Tokens.good : Tokens.dim;
+            }
+        }
+        Text { text: root.preset.description; color: Tokens.dim; font-size: 12px; wrap: word-wrap; }
+        if root.preset.unavailable != "": Text { text: root.preset.unavailable; color: Tokens.warn; font-size: 12px; wrap: word-wrap; }
+    }
+    hover := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            App.selected-preset = root.preset.id;
+            if Editor.active && !Editor.dirty { Editor.discard(); }
+        }
+    }
+}
+
+component SettingCell inherits VerticalLayout {
+    in property <FieldCell> cell;
+    spacing: 4px;
+    if root.cell.kind != "bool": Caption { text: root.cell.label; }
+    if root.cell.kind == "text" || root.cell.kind == "number" || root.cell.kind == "list": Field {
+        committed-text: root.cell.value;
+        committed(v) => { Editor.set(root.cell.path, v); }
+    }
+    if root.cell.kind == "choice": Select {
+        options: root.cell.options;
+        value: root.cell.value;
+        picked(v) => { Editor.set(root.cell.path, v); }
+    }
+    if root.cell.kind == "bool": Toggle {
+        text: root.cell.label;
+        checked: root.cell.value == "true";
+        toggled(c) => { Editor.set(root.cell.path, c ? "true" : "false"); }
+    }
+}
+
+component OptionCell inherits HorizontalLayout {
+    in property <OptCell> cell;
+    property <bool> changed: root.cell.value != "";
+    spacing: 8px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text {
+            text: root.cell.label + (root.changed ? "  •" : "");
+            color: root.changed ? Tokens.accent : Tokens.text;
+            font-size: 13px;
+            overflow: elide;
+        }
+        Text {
+            text: root.cell.flag + " · default " + root.cell.default + " · " + root.cell.description;
+            color: Tokens.dim;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+    if root.cell.kind == "int" || root.cell.kind == "float" || root.cell.kind == "text": Field {
+        width: 90px;
+        committed-text: root.cell.value;
+        placeholder: root.cell.default;
+        committed(v) => { Editor.optset(root.cell.flag, v); }
+    }
+    if root.cell.kind == "choice" || root.cell.kind == "toggle" || root.cell.kind == "flag": Select {
+        width: 130px;
+        options: root.cell.choices;
+        value: root.cell.value;
+        picked(v) => { Editor.optset(root.cell.flag, v); }
+    }
+}
+
+component RuleCard inherits Rectangle {
+    in property <RuleRow> rule;
+    in property <int> index;
+    in property <int> count;
+    border-radius: 6px;
+    background: Tokens.raised;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: (root.index + 1) + "."; color: Tokens.dim; font-size: Tokens.body; vertical-alignment: center; }
+            Field { horizontal-stretch: 1; committed-text: root.rule.name; committed(v) => { Editor.ruleset(root.index, "name", v); } }
+            Text { text: "when " + root.rule.when; color: Tokens.dim; font-size: 12px; vertical-alignment: center; }
+            IconButton { text: "▲"; enabled: root.index > 0; clicked => { Editor.rulemove(root.index, root.index - 1); } }
+            IconButton { text: "▼"; enabled: root.index < root.count - 1; clicked => { Editor.rulemove(root.index, root.index + 1); } }
+            IconButton { text: "✕"; clicked => { Editor.ruleremove(root.index); } }
+        }
+        GridLayout {
+            spacing-horizontal: 8px;
+            spacing-vertical: 2px;
+            Row {
+                Caption { text: "Resolution"; }
+                Caption { text: "HDR"; }
+                Caption { text: "Dolby Vision"; }
+                Caption { text: "Interlaced"; }
+                Caption { text: "Longer than (min)"; }
+                Caption { text: "Shorter than (min)"; }
+                Caption { text: "Larger than (GB)"; }
+            }
+            Row {
+                Select {
+                    options: [{value: "any", label: "Any"}, {value: "sd", label: "SD"}, {value: "hd", label: "HD"}, {value: "uhd", label: "UHD"}];
+                    value: root.rule.resolution;
+                    picked(v) => { Editor.ruleset(root.index, "resolution", v); }
+                }
+                Select {
+                    options: [{value: "any", label: "Any"}, {value: "yes", label: "Yes"}, {value: "no", label: "No"}];
+                    value: root.rule.hdr;
+                    picked(v) => { Editor.ruleset(root.index, "hdr", v); }
+                }
+                Select {
+                    options: [{value: "any", label: "Any"}, {value: "yes", label: "Yes"}, {value: "no", label: "No"}];
+                    value: root.rule.dv;
+                    picked(v) => { Editor.ruleset(root.index, "dv", v); }
+                }
+                Select {
+                    options: [{value: "any", label: "Any"}, {value: "yes", label: "Yes"}, {value: "no", label: "No"}];
+                    value: root.rule.interlaced;
+                    picked(v) => { Editor.ruleset(root.index, "interlaced", v); }
+                }
+                Field { committed-text: root.rule.longer; committed(v) => { Editor.ruleset(root.index, "longer", v); } }
+                Field { committed-text: root.rule.shorter; committed(v) => { Editor.ruleset(root.index, "shorter", v); } }
+                Field { committed-text: root.rule.larger; committed(v) => { Editor.ruleset(root.index, "larger", v); } }
+            }
+        }
+        Caption { text: "Then set"; }
+        Field { mono: true; committed-text: root.rule.settings; committed(v) => { Editor.ruleset(root.index, "settings", v); } }
+        Caption { text: "And add filters"; }
+        Field { committed-text: root.rule.filters; placeholder: "none"; committed(v) => { Editor.ruleset(root.index, "filters", v); } }
+    }
+}
+
+export component PresetsPage inherits Rectangle {
+    property <bool> selected-is-user: Job.preset-origin(App.selected-preset) == "user";
+    property <int> hidden-count: Job.hidden-presets;
+
+    HorizontalLayout {
+        padding: 24px;
+        spacing: Tokens.gap;
+
+        // List of presets
+        VerticalLayout {
+            width: 340px;
+            spacing: Tokens.gap;
+            PageHeader {
+                title: Prefs.forge ? "Alloys" : "Presets";
+                subtitle: Prefs.forge
+                    ? "Each alloy is a recipe for the metal. Edit one to make your own: it is saved in ~/.config/anvil/presets and stores only what it changes."
+                    : "Edit any preset to make your own. It is saved in ~/.config/anvil/presets and stores only what it changes.";
+            }
+            // The list scrolls on its own, with a scroll bar when needed.
+            list-scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    x: 0;
+                    width: parent.width;
+                    spacing: Tokens.gap;
+                    if root.hidden-count > 0: StyledText {
+                        property <string> lead: App.show-all-presets ? "Showing all presets. "
+                            : root.hidden-count + (root.hidden-count == 1 ? " preset is" : " presets are") + " hidden: this machine cannot use their encoder. ";
+                        property <string> link: App.show-all-presets ? "Hide them" : "Show them";
+                        text: @markdown("\{self.lead}[\{self.link}](toggle)");
+                        default-color: Tokens.dim;
+                        default-font-size: 12px;
+                        link-color: Tokens.accent;
+                        link-clicked => { App.show-all-presets = !App.show-all-presets; }
+                    }
+                    for row in App.show-all-presets ? Job.presets : Job.listed-presets: PresetCard {
+                        preset: row;
+                    }
+                }
+            }
+        }
+
+        // Read-only view
+        if !Editor.active: Card {
+            horizontal-stretch: 1;
+            title: "All settings";
+            trailing: App.selected-preset;
+            HorizontalLayout {
+                spacing: 8px;
+                PrimaryButton {
+                    text: App.selected-preset == Job.preset ? "In use" : Prefs.t("Use this preset", "Use this alloy");
+                    enabled: App.selected-preset != Job.preset;
+                    clicked => { Job.choose(App.selected-preset); }
+                }
+                PrimaryButton {
+                    text: root.selected-is-user ? "Edit" : "Edit a copy";
+                    quiet: true;
+                    clicked => { Editor.start(App.selected-preset); }
+                }
+                if root.selected-is-user: PrimaryButton {
+                    text: "Delete";
+                    quiet: true;
+                    clicked => { if Editor.remove(App.selected-preset) { Job.reloadpresets(""); } }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Job.loaded ? "Applies to the open file and new jobs." : "Applies to the next file you open.";
+                    color: Tokens.dim;
+                    font-size: 12px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            if Editor.message != "": Text { text: Editor.message; color: Tokens.warn; font-size: 12px; }
+            CodeArea {
+                vertical-stretch: 1;
+                text: Job.describe(App.selected-preset);
+            }
+        }
+
+        // Editor
+        if Editor.active: edit-view := PageScroll {
+            horizontal-stretch: 1;
+            page-height: edit-col.preferred-height;
+            edit-col := VerticalLayout {
+                width: parent.width;
+                spacing: Tokens.gap;
+                alignment: start;
+
+                Card {
+                    title: "Editing " + Editor.base;
+                    trailing: Editor.dirty ? "Unsaved changes" : "No changes yet";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: "Save as"; vertical-alignment: center; }
+                        save-id := Field { width: 220px; committed-text: Editor.suggested; }
+                        PrimaryButton {
+                            text: "Save";
+                            clicked => {
+                                if save-id.text != "" {
+                                    root.saved(Editor.save(save-id.text));
+                                }
+                            }
+                        }
+                        PrimaryButton { text: "Close"; quiet: true; clicked => { Editor.discard(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if Editor.message != "": Text { text: Editor.message; color: Tokens.warn; font-size: 12px; wrap: word-wrap; }
+                    Text {
+                        text: "Saving uses the open file and new jobs straight away. Built-in presets are never changed: edits to one are saved as a new preset of your own.";
+                        color: Tokens.dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Card {
+                    title: "Settings";
+                    // Two equal columns, like the Qt GridLayout.
+                    for pair in Editor.fields: settings-row := HorizontalLayout {
+                        spacing: 12px;
+                        property <length> half: (self.width - 12px) / 2;
+                        SettingCell { width: pair.wide ? settings-row.width : settings-row.half; cell: pair.a; }
+                        if pair.has-b: SettingCell { width: settings-row.half; cell: pair.b; }
+                        if !pair.has-b && !pair.wide: Rectangle { width: settings-row.half; }
+                    }
+                }
+
+                Card {
+                    title: "Encoder options";
+                    trailing: Editor.options-changed + " changed from the encoder's defaults";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: "Options for"; vertical-alignment: center; }
+                        Select {
+                            width: 200px;
+                            options: [{value: "x265", label: "x265"}, {value: "x264", label: "x264"}, {value: "svt_av1", label: "SVT-AV1"}, {value: "rav1e", label: "rav1e"}, {value: "nvencc", label: "NVEncC"}, {value: "qsvencc", label: "QSVEncC"}, {value: "vceencc", label: "VCEEncC"}, {value: "ffmpeg_vaapi", label: "FFmpeg VAAPI"}];
+                            value: Editor.optencoder;
+                            picked(v) => { Editor.optview(v); }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Editor.optencoder == Editor.draft-encoder ? "The encoder this preset uses." : "Not the encoder this preset uses: these apply if you switch to it.";
+                            color: Tokens.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for g in Editor.option-groups: VerticalLayout {
+                        spacing: 6px;
+                        padding-top: 6px;
+                        Text { text: g.name; color: Tokens.text; font-size: Tokens.body; font-weight: 600; }
+                        for pair in g.pairs: option-row := HorizontalLayout {
+                            spacing: 16px;
+                            property <length> half: (self.width - 16px) / 2;
+                            OptionCell { width: option-row.half; cell: pair.a; }
+                            if pair.has-b: OptionCell { width: option-row.half; cell: pair.b; }
+                            if !pair.has-b: Rectangle { width: option-row.half; }
+                        }
+                    }
+                    Caption { text: "Other arguments (passed as typed)"; }
+                    Field {
+                        mono: true;
+                        committed-text: Editor.other;
+                        placeholder: "none";
+                        committed(v) => { Editor.optother(v); }
+                    }
+                }
+
+                Card {
+                    title: "Rules";
+                    trailing: Editor.rules.length == 0 ? "None" : Editor.rules.length + (Editor.rules.length == 1 ? " rule" : " rules");
+                    Text {
+                        text: "A rule changes settings only for sources that match every condition, applied in order before your per-job changes. Settings use the names shown under All settings, for example video.x265.preset = slow; video.x265.crf.uhd = 19. Filters: denoise, deband, sharpen, grain, qtgmc.";
+                        color: Tokens.dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    for r[i] in Editor.rules: RuleCard { rule: r; index: i; count: Editor.rules.length; }
+                    HorizontalLayout {
+                        alignment: start;
+                        PrimaryButton { text: "Add rule"; quiet: true; clicked => { Editor.ruleadd(); } }
+                    }
+                }
+
+                Card {
+                    title: "What will be saved";
+                    trailing: "~/.config/anvil/presets/" + (save-id.text != "" ? save-id.text : "…") + ".toml";
+                    CodeArea {
+                        height: Editor.preview-lines * 16px + 24px;
+                        text: Editor.preview;
+                    }
+                }
+            }
+        }
+    }
+
+    callback saved(string);
+    saved(id) => {
+        if id != "" {
+            Job.reloadpresets(id);
+            App.selected-preset = id;
+        }
+    }
+}

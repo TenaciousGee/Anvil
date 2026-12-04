@@ -511,7 +511,7 @@ impl Requirement {
                 "QTGMC needs the Python packages havsfunc and vsjetpack (pip install --user havsfunc). The Deinterlace (BWDIF) block needs nothing extra"
             }
             "bs" | "lsmas" | "d2v" | "vivtc" | "bwdif" | "vszip" | "cas" | "noise" | "mv" | "znedi3" => {
-                "run ./install-cachyos.sh --with-tools, or python3 packaging/scripts/install-vs-plugins.py"
+                "run ./install.sh --with-tools, or python3 packaging/scripts/install-vs-plugins.py"
             }
             _ => "see the VapourSynth plugin list on PyPI (pip packages named vapoursynth-...)",
         }
@@ -708,7 +708,7 @@ mod tests {
         assert!(p.requirements().contains(&Requirement::Plugin("cas")));
         assert!(Requirement::Plugin("vszip")
             .install_hint()
-            .contains("install-cachyos.sh"));
+            .contains("install.sh"));
         p.script = Some("# mine\n".into());
         assert_eq!(render(&p, &ctx), "# mine\n");
         assert_eq!(render_generated(&p, &ctx), s);

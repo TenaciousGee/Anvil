@@ -1,0 +1,611 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Anvil contributors (see AUTHORS)
+//
+// Theme and shared widgets. Sizes and colours match the Qt app's
+// Tokens singleton and its QML components one for one.
+
+import { ScrollView } from "std-widgets.slint";
+
+// Forge mode: metalworking names and an ember accent. Words only.
+export global Prefs {
+    in-out property <bool> forge;
+    callback set-forge(bool);
+    public pure function t(plain: string, forge-word: string) -> string {
+        return self.forge ? forge-word : plain;
+    }
+}
+
+export global Tokens {
+    out property <color> bg: #0E1014;
+    out property <color> rail: #0A0C0F;
+    out property <color> surface: #161A21;
+    out property <color> raised: #1E232D;
+    out property <color> border: #262C37;
+    out property <color> text: #E8ECF2;
+    out property <color> dim: #98A1B0;
+    out property <color> accent: Prefs.forge ? #FF8A3D : #7C9CFF;
+    out property <color> ink: #0E1014;
+    out property <color> tint: Prefs.forge ? #FF8A3D26 : #7C9CFF24;
+    out property <color> warn: #F2B35B;
+    out property <color> caution: #F2B35B1F;
+    out property <color> caution-border: #F2B35B59;
+    out property <color> good: #5CCB8F;
+    out property <color> bad: #FF6B6B;
+    out property <color> bad-text: #FF8A8A;
+    // Set from Rust to what fontconfig calls "monospace" (Slint takes a
+    // family name literally).
+    in-out property <string> mono: "monospace";
+    out property <length> radius: 8px;
+    out property <length> gap: 16px;
+    out property <length> body: 13px;
+    out property <length> heading: 15px;
+    out property <length> hero: 22px;
+}
+
+// A drop-down choice: the value sent back and the label shown.
+export struct Opt {
+    value: string,
+    label: string,
+}
+
+// Small dim caption above an input.
+export component Caption inherits Text {
+    color: Tokens.dim;
+    font-size: 11px;
+}
+
+// Title and one-line explanation at the top of each page.
+export component PageHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Tokens.text;
+        font-size: Tokens.hero;
+        font-weight: 600;
+    }
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        color: Tokens.dim;
+        font-size: Tokens.body;
+        wrap: word-wrap;
+    }
+}
+
+// A small status badge: "HDR10", "Dolby Vision 8.1", "TrueHD".
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Tokens.accent;
+    min-width: label.preferred-width + 20px;
+    max-width: label.preferred-width + 20px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.tone.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.tone.with-alpha(0.45);
+    label := Text {
+        text: root.text;
+        color: root.tone;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Filled accent button; `quiet` gives the outlined secondary style.
+// Disabled, the background and the label are each drawn at 45%, as in Qt.
+export component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> quiet;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked;
+    property <float> fade: root.enabled ? 1 : 0.45;
+    min-width: max(88px, label.preferred-width + 32px);
+    height: 36px;
+    border-radius: Tokens.radius;
+    background: (root.quiet
+        ? (touch.has-hover && root.enabled ? Tokens.raised : Tokens.surface)
+        : (touch.pressed ? Tokens.accent.darker(0.15) : (touch.has-hover && root.enabled ? Tokens.accent.brighter(0.08) : Tokens.accent))).with-alpha(root.fade);
+    border-width: root.quiet ? 1px : 0px;
+    border-color: Tokens.border.with-alpha(root.fade);
+    animate background { duration: 120ms; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    label := Text {
+        text: root.text;
+        color: root.quiet ? (root.danger ? Tokens.bad-text : Tokens.text) : Tokens.ink;
+        opacity: root.fade;
+        font-size: Tokens.body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Small square button for row actions (reorder, remove).
+export component IconButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: touch.has-hover && root.enabled ? Tokens.raised : transparent;
+    border-width: 1px;
+    border-color: Tokens.border;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.text;
+        color: root.enabled ? Tokens.text : Tokens.border;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Themed check box with a label.
+export component Toggle inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    // Qt's CheckBox: 6 px padding round the box and label.
+    min-height: 28px;
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 6px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                background: root.checked ? Tokens.accent : Tokens.bg;
+                border-width: 1px;
+                border-color: root.checked ? Tokens.accent : Tokens.border;
+                if root.checked: Text {
+                    text: "✓";
+                    color: Tokens.ink;
+                    font-size: 11px;
+                    font-weight: 900;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? Tokens.text : Tokens.dim;
+            font-size: 12px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Themed single-line text field. `committed(text)` fires on Enter or when
+// focus leaves with a changed value.
+export component Field inherits Rectangle {
+    in property <string> committed-text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    in property <bool> enabled: true;
+    in property <length> font-size: 12px;
+    in property <InputType> input-type: InputType.text;
+    // Defaults shown as placeholders read as hints, not values.
+    in property <bool> placeholder-italic: true;
+    out property <string> text: input.text;
+    callback committed(string);
+    callback edited(string);
+    min-width: 60px;
+    height: 32px;
+    border-radius: 6px;
+    background: Tokens.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Tokens.accent : Tokens.border;
+    public function set-text(t: string) { input.text = t; }
+    init => { input.text = root.committed-text; }
+    changed committed-text => { input.text = root.committed-text; }
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    if input.text == "" && root.placeholder != "": Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.placeholder;
+        color: Tokens.dim;
+        font-size: root.font-size;
+        font-italic: root.placeholder-italic;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    clip: true;
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        color: Tokens.text;
+        font-size: root.font-size;
+        font-family: root.mono ? Tokens.mono : "";
+        vertical-alignment: center;
+        single-line: true;
+        enabled: root.enabled;
+        input-type: root.input-type;
+        selection-background-color: Tokens.accent.with-alpha(0.4);
+        selection-foreground-color: Tokens.text;
+        edited => { root.edited(self.text); }
+        accepted => {
+            if self.text != root.committed-text {
+                root.committed(self.text);
+            }
+        }
+        changed has-focus => {
+            if !self.has-focus && self.text != root.committed-text {
+                root.committed(self.text);
+            }
+        }
+    }
+}
+
+// Themed drop-down. `options` are value/label pairs; `value` is the
+// selected value and `picked(value)` fires when the user chooses.
+export global Util {
+    pure callback option-label([Opt], string) -> string;
+}
+
+export component Select inherits Rectangle {
+    in property <[Opt]> options;
+    in property <string> value;
+    in property <bool> enabled: true;
+    // The preset box on the Encode page is a little larger and raised.
+    in property <bool> large;
+    callback picked(string);
+    min-width: 80px;
+    height: root.large ? 36px : 32px;
+    border-radius: root.large ? Tokens.radius : 6px;
+    background: root.large ? Tokens.raised : Tokens.bg;
+    border-width: 1px;
+    border-color: popup-open ? Tokens.accent : Tokens.border;
+    opacity: root.enabled ? 1 : 0.6;
+    property <bool> popup-open;
+    Text {
+        x: root.large ? 12px : 10px;
+        width: parent.width - self.x - 28px;
+        text: Util.option-label(root.options, root.value);
+        color: Tokens.text;
+        font-size: root.large ? Tokens.body : 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if !root.large: Text {
+        x: parent.width - self.width - 10px;
+        text: "▾";
+        color: Tokens.dim;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    if root.large: Path {
+        // Up/down chevrons, like the Qt combo box.
+        x: parent.width - 30px;
+        width: 16px;
+        height: 18px;
+        viewbox-width: 16;
+        viewbox-height: 18;
+        stroke: Tokens.dim;
+        stroke-width: 1.4px;
+        commands: "M 3 7 L 8 2 L 13 7 M 3 11 L 8 16 L 13 11";
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        // Close on a click outside only: an item closes it after picking
+        // (closing on the press would swallow the item's click).
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 160px);
+        height: min(list.preferred-height + 8px, 360px);
+        Rectangle {
+            background: Tokens.raised;
+            border-color: Tokens.border;
+            border-width: 1px;
+            border-radius: 6px;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000080;
+        }
+        ScrollView {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            list := VerticalLayout {
+                for opt in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 4px;
+                    background: item-touch.has-hover ? Tokens.tint : transparent;
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: opt.label;
+                        color: opt.value == root.value ? Tokens.accent : Tokens.text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    item-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            // Pick first: closing destroys this item.
+                            root.picked(opt.value);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Small accent arc that spins while work runs in the background.
+export component Spinner inherits Rectangle {
+    in property <bool> running: true;
+    in property <length> size: 18px;
+    width: root.running ? root.size : 0px;
+    height: root.size;
+    visible: root.running;
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: Tokens.accent;
+        stroke-width: root.size > 16px ? 2.5px : 2px;
+        stroke-line-cap: round;
+        // An arc of about 250 degrees.
+        commands: "M 16 9 A 7 7 0 1 1 6.8 2.35";
+        transform-origin: { x: root.size / 2, y: root.size / 2 };
+        transform-rotation: root.running ? (animation-tick() / 900ms) * 360deg : 0deg;
+    }
+}
+
+// Error banner: impossible to miss, dismissable.
+export component Banner inherits Rectangle {
+    in property <string> text;
+    callback dismissed;
+    visible: root.text != "";
+    height: root.text != "" ? max(52px, msg.preferred-height + 24px) : 0px;
+    border-radius: Tokens.radius;
+    background: #2A1517;
+    border-width: 1px;
+    border-color: #7A2E33;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 12px;
+        Text {
+            text: "⚠";
+            color: Tokens.bad-text;
+            font-size: 16px;
+            vertical-alignment: center;
+        }
+        msg := Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Tokens.text;
+            font-size: Tokens.body;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { text: "✕"; clicked => { root.dismissed(); } }
+        }
+    }
+}
+
+// Navigation rail entry: glyph over a short label.
+export component NavButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> dot;
+    callback clicked;
+    width: 72px;
+    height: 64px;
+    Rectangle {
+        width: 52px;
+        height: 52px;
+        border-radius: Tokens.radius;
+        background: root.active ? Tokens.tint : (touch.has-hover ? Tokens.surface : transparent);
+        animate background { duration: 150ms; }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.glyph;
+            color: root.active ? Tokens.accent : Tokens.dim;
+            font-size: 18px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Tokens.text : Tokens.dim;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+    if root.dot: Rectangle {
+        x: 46px;
+        y: 12px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Tokens.bad;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Surface with a title; children go into a column under the title.
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> trailing;
+    in property <color> fill: Tokens.surface;
+    in property <color> stroke: Tokens.border;
+    background: root.fill;
+    border-radius: Tokens.radius;
+    border-width: 1px;
+    border-color: root.stroke;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        if root.title != "": HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.title.to-uppercase();
+                color: Tokens.dim;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 1.2px;
+                vertical-alignment: center;
+            }
+            if root.trailing != "": Text {
+                text: root.trailing;
+                color: Tokens.dim;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            @children
+        }
+    }
+}
+
+// Read-only text that can be selected and copied (commands, checks).
+export component SelectableText inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: char-wrap;
+    color: Tokens.dim;
+    font-size: 11px;
+    selection-background-color: Tokens.accent.with-alpha(0.4);
+    selection-foreground-color: Tokens.text;
+}
+
+// Monospace text box: read-only (settings, generated scripts) or editable.
+export component CodeArea inherits Rectangle {
+    in property <string> text;
+    in property <bool> read-only: true;
+    in property <bool> highlight;
+    out property <string> edited-text: input.text;
+    background: Tokens.bg;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.highlight || (input.has-focus && !root.read-only) ? Tokens.accent : Tokens.border;
+    public function set-text(t: string) { input.text = t; }
+    init => { input.text = root.text; }
+    changed text => { input.text = root.text; }
+    ScrollView {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        content-width: max(self.visible-width, input.preferred-width + 20px);
+        content-height: max(self.visible-height, input.preferred-height + 16px);
+        input := TextInput {
+            x: 10px;
+            y: 8px;
+            width: max(self.preferred-width, parent.width - 20px);
+            height: max(self.preferred-height, parent.height - 16px);
+            single-line: false;
+            read-only: root.read-only;
+            wrap: no-wrap;
+            color: Tokens.text;
+            font-family: Tokens.mono;
+            font-size: 12px;
+            selection-background-color: Tokens.accent.with-alpha(0.4);
+            selection-foreground-color: Tokens.text;
+        }
+    }
+}
+
+// Two or more mutually exclusive choices in a pill ("Simple | Advanced").
+export component Segmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current;
+    in property <length> item-height: 28px;
+    callback picked(int);
+    height: root.item-height + 8px;
+    width: row.preferred-width + 8px;
+    border-radius: Tokens.radius;
+    background: Tokens.surface;
+    border-width: 1px;
+    border-color: Tokens.border;
+    row := HorizontalLayout {
+        x: 4px;
+        y: 4px;
+        spacing: 4px;
+        for label[i] in root.labels: Rectangle {
+            width: t.preferred-width + 24px;
+            height: root.item-height;
+            border-radius: 6px;
+            background: i == root.current ? Tokens.raised : transparent;
+            t := Text {
+                text: label;
+                color: i == root.current ? Tokens.text : Tokens.dim;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+}
+
+// The "drop here" arrow (the Qt app's ⤓ glyph, drawn so it never depends
+// on the font).
+export component DropArrow inherits Path {
+    in property <color> tone: Tokens.accent;
+    width: 36px;
+    height: 36px;
+    viewbox-width: 30;
+    viewbox-height: 30;
+    stroke: root.tone;
+    stroke-width: 2.5px;
+    stroke-line-cap: round;
+    commands: "M 15 3 L 15 19 M 8 12 L 15 19 L 22 12 M 4 27 L 26 27";
+}
+
+// A page that scrolls vertically, its content as wide as the view.
+export component PageScroll inherits ScrollView {
+    in property <length> page-height;
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, root.page-height);
+}

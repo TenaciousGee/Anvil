@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Anvil contributors (see AUTHORS)
+//
+// What the pages show and the actions they call. The Rust side fills these
+// from the controllers (src/ui.rs) and implements the callbacks.
+
+import { Opt } from "widgets.slint";
+
+export struct Badge { text: string, warm: bool }
+export struct Step { title: string, command: string }
+export struct PresetRow { id: string, name: string, description: string, origin: string, unavailable: string }
+export struct AudioRow {
+    label: string, target: string, bitrate: int, channels: int, delay: int,
+    normalise: bool, source: string, title: string, max-channels: int,
+    dts-core: bool, is-default: bool,
+}
+export struct SubRow {
+    label: string, language: string, title: string, is-default: bool, forced: bool,
+    forced-only: bool, can-forced-only: bool, can-ocr: bool, ocr: bool,
+}
+export struct ChapterRow { time: string, title: string }
+export struct ChainRow { kind: string, label: string, setting: string, width: string, height: string }
+export struct PluginRow { name: string, state: string, hint: string }
+export struct ToolRow { name: string, state: string, version: string, purpose: string }
+export struct HwRow { name: string, usable: bool, summary: string }
+export struct TitleRow { id: string, label: string }
+
+export global Job {
+    in property <string> status;
+    in property <string> error;
+    in property <string> source-name;
+    in property <string> summary;
+    in property <[Badge]> badges;
+    in property <[AudioRow]> audio;
+    in property <[string]> warnings;
+    in property <[Step]> steps;
+    in property <string> script;
+    in property <[PresetRow]> presets;
+    // The ones this machine can use, and the one in use (Presets page).
+    in property <[PresetRow]> listed-presets;
+    // The ones this machine can use (and the one in use), for the Encode
+    // page's preset box.
+    in property <[Opt]> usable-presets;
+    in property <string> preset;
+    // Presets hidden because this machine cannot use their encoder.
+    in property <int> hidden-presets;
+    in property <string> preset-description;
+    in property <string> crop;
+    in property <[ToolRow]> tools;
+    in property <int> tools-found;
+    in property <int> tools-missing;
+    in property <[HwRow]> hardware;
+    in property <int> hardware-usable;
+    in property <bool> busy;
+    in property <bool> loaded;
+    in property <bool> scanning;
+    in property <image> frame;
+    in property <bool> has-frame;
+    in property <string> frameinfo;
+    in property <bool> framebusy;
+    in property <bool> framesource;
+    in property <int> srcw;
+    in property <int> srch;
+    in property <int> cropl;
+    in property <int> cropr;
+    in property <int> cropt;
+    in property <int> cropb;
+    in property <float> duration;
+    in property <bool> hdr;
+    in property <string> origin;
+    in property <bool> copying;
+    in property <[Opt]> audiosources;
+    in property <[SubRow]> subs;
+    in property <[Opt]> subsources;
+    in property <[ChapterRow]> chapters;
+    in property <string> chaptermode;
+    in property <string> chaptersummary;
+    in property <[Opt]> titles;
+    in property <string> open-title;
+    in property <[ChainRow]> chain;
+    in property <[Opt]> catalogue;
+    in property <[PluginRow]> plugins;
+    in property <int> plugins-missing;
+    in property <string> vsversion;
+    in property <string> scriptmode;
+    in property <string> filtersource;
+    // Preset rules that matched the open file, joined with ", ".
+    in property <string> rules;
+    in property <string> estimate;
+    in property <bool> estimating;
+    in property <string> version;
+
+    callback open(string);
+    callback choose(string);
+    callback reloadpresets(string);
+    callback estimatetime();
+    callback estimatestop();
+    callback autocrop();
+    callback setcrop(int, int, int, int);
+    callback preview(float, bool);
+    callback reorder(int, int);
+    callback enqueue() -> bool;
+    callback scan();
+    pure callback describe(string) -> string;
+    // "user" or "built-in".
+    pure callback preset-origin(string) -> string;
+    callback dismiss();
+    callback stop();
+    callback filteradd(string);
+    callback filterremove(int);
+    callback filtermove(int, int);
+    callback filterset(int, string, string);
+    callback setsource(string);
+    callback scriptuse(string);
+    callback scriptreset();
+    callback pluginscan();
+    callback opentitle(string);
+    callback audioedit(int, string, int, int, int, bool, string);
+    callback audioadd(int);
+    callback audioremove(int);
+    callback subedit(int, string, string, bool, bool, bool, bool);
+    callback subadd(int);
+    callback subremove(int);
+    callback submove(int, int);
+    callback chapmode(string);
+    callback chaprename(int, string);
+    callback chaptime(int, string);
+    callback chapadd(float);
+    callback chapremove(int);
+    callback chapevery(int);
+    callback chaprenumber();
+    // Dialogs (shown by the Rust side).
+    callback browse-file();
+    callback browse-folder();
+    callback browse-subtitle();
+    callback import-chapters();
+    callback export-chapters();
+    callback open-link(string);
+}
+
+export struct QueueRow {
+    id: int, title: string, preset: string, status: string, badges: string,
+    output: string, thumb: image, has-thumb: bool, message: string, verify: string,
+    has-live: bool, fraction: float, step: string, detail: string, steps: string,
+}
+
+export global Queue {
+    in property <[QueueRow]> rows;
+    in property <bool> held;
+    in property <int> active;
+    in property <int> waiting;
+    in property <int> finished;
+    in property <string> notice;
+    callback start();
+    callback hold();
+    callback pause(int);
+    callback resume(int);
+    callback cancel(int);
+    callback retry(int);
+    callback remove(int);
+    callback up(int);
+    callback down(int);
+    callback clear();
+    callback reveal(int);
+    callback refresh();
+    pure callback checks(int) -> string;
+}
+
+// One setting of the preset editor: path, label, kind (text, number, list,
+// choice, bool), value and, for a choice, the options.
+export struct FieldCell { path: string, label: string, kind: string, value: string, options: [Opt] }
+export struct FieldPair { a: FieldCell, b: FieldCell, has-b: bool, wide: bool }
+export struct OptCell {
+    flag: string, label: string, kind: string, value: string, default: string,
+    choices: [Opt], description: string,
+}
+export struct OptPair { a: OptCell, b: OptCell, has-b: bool }
+export struct OptGroup { name: string, pairs: [OptPair] }
+export struct RuleRow {
+    name: string, resolution: string, hdr: string, dv: string, interlaced: string,
+    longer: string, shorter: string, larger: string, settings: string, filters: string, when: string,
+}
+
+export global Editor {
+    in property <string> base;
+    in property <bool> dirty;
+    in property <bool> active;
+    in property <string> message;
+    in property <string> preview;
+    in property <int> preview-lines;
+    in property <string> suggested;
+    in property <string> optencoder;
+    in property <string> draft-encoder;
+    in property <[FieldPair]> fields;
+    in property <[OptGroup]> option-groups;
+    in property <int> options-changed;
+    in property <string> other;
+    in property <[RuleRow]> rules;
+    callback start(string);
+    callback discard();
+    callback set(string, string);
+    callback ruleadd();
+    callback ruleremove(int);
+    callback rulemove(int, int);
+    callback ruleset(int, string, string);
+    callback save(string) -> string;
+    callback optview(string);
+    callback optset(string, string);
+    callback optother(string);
+    callback remove(string) -> bool;
+}
+
+// Window-wide state.
+export global App {
+    // 0 Encode, 1 Queue, 2 Presets, 3 Filters, 4 Tools
+    in-out property <int> page;
+    in-out property <bool> advanced;
+    // A drag from another app is over the window: through Slint's DropArea
+    // (Qt backend) or winit's own X11 file-drop events (set from Rust).
+    in-out property <bool> slint-drag;
+    in-out property <bool> native-drag;
+    // What the Encode page shows: drops are taken on the Encode page only.
+    out property <bool> drag-over: self.page == 0 && !Job.busy && (self.slint-drag || self.native-drag);
+    // Encode page: choosing another file for an open job, and which track
+    // rows are open for editing (-1 for none).
+    in-out property <bool> picking;
+    in-out property <int> audio-open: -1;
+    in-out property <int> subs-open: -1;
+    // Presets page.
+    in-out property <string> selected-preset;
+    in-out property <bool> show-all-presets;
+}

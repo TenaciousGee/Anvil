@@ -1,0 +1,944 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Anvil contributors (see AUTHORS)
+//
+// The Encode page: drop zone when nothing is loaded, job editor once a file
+// is open. Mirrors EncodePage.qml, PreviewPane.qml and the track editors.
+
+import { ScrollView } from "std-widgets.slint";
+import {
+    Tokens, Prefs, Opt, Caption, Chip, PrimaryButton, IconButton, Toggle, Field, Select,
+    Spinner, Banner, Card, SelectableText, Segmented, DropArrow, PageScroll
+} from "widgets.slint";
+import { Job, App, AudioRow, SubRow } from "state.slint";
+
+// ---- Preview -----------------------------------------------------------------
+
+component Handle inherits Rectangle {
+    in property <bool> vertical;   // a left/right edge
+    callback dragged(length, length);   // pointer position in the overlay
+    callback released();
+    out property <bool> pressed: area.pressed;
+    width: root.vertical ? 10px : 44px;
+    height: root.vertical ? 44px : 10px;
+    border-radius: 5px;
+    background: area.pressed ? Tokens.text : Tokens.accent;
+    border-width: 1px;
+    border-color: Tokens.bg;
+    area := TouchArea {
+        x: -10px;
+        y: -10px;
+        width: parent.width + 20px;
+        height: parent.height + 20px;
+        mouse-cursor: root.vertical ? ew-resize : ns-resize;
+        moved => {
+            if self.pressed {
+                root.dragged(root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up {
+                root.released();
+            }
+        }
+    }
+}
+
+export component PreviewPane inherits VerticalLayout {
+    in-out property <bool> filtered;
+    in-out property <float> position: 0.3;
+    spacing: 10px;
+
+    function request() { Job.preview(root.position, root.filtered); }
+    function step(seconds: float) {
+        if Job.duration <= 0 { return; }
+        root.position = max(0, min(1, root.position + seconds / Job.duration));
+        root.request();
+    }
+
+    // ---- Frame ----
+    stage := Rectangle {
+        height: min(self.width * 9 / 16, 420px);
+        border-radius: 6px;
+        background: #07080A;
+        border-width: 1px;
+        border-color: Tokens.border;
+        clip: true;
+
+        img := Image {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            source: Job.frame;
+            image-fit: contain;
+        }
+
+        if !Job.has-frame: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout { alignment: center; Spinner { running: Job.framebusy; size: 24px; } }
+            Text {
+                text: Job.framebusy ? "Rendering a frame…" : "No preview yet";
+                color: Tokens.dim;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+
+        // ---- Crop overlay (source frames only) ----
+        overlay := Rectangle {
+            x: img.x;
+            y: img.y;
+            width: img.width;
+            height: img.height;
+            visible: Job.framesource && Job.has-frame && Job.srcw > 0;
+            // The displayed picture inside the image (letterboxed by contain).
+            property <float> s: Job.srcw > 0 && Job.srch > 0
+                ? min(self.width / 1px / Job.srcw, self.height / 1px / Job.srch) : 1;
+            property <length> pw: Job.srcw * s * 1px;
+            property <length> ph: Job.srch * s * 1px;
+            property <length> ox: (self.width - pw) / 2;
+            property <length> oy: (self.height - ph) / 2;
+            // While dragging, the edited values; otherwise the engine's.
+            property <int> dl: -1;
+            property <int> dr: -1;
+            property <int> dt: -1;
+            property <int> db: -1;
+            property <int> cl: dl >= 0 ? dl : Job.cropl;
+            property <int> cr: dr >= 0 ? dr : Job.cropr;
+            property <int> ct: dt >= 0 ? dt : Job.cropt;
+            property <int> cb: db >= 0 ? db : Job.cropb;
+            property <length> x0: ox + cl * s * 1px;
+            property <length> x1: ox + pw - cr * s * 1px;
+            property <length> y0: oy + ct * s * 1px;
+            property <length> y1: oy + ph - cb * s * 1px;
+            property <length> mid-x: (x0 + x1) / 2;
+            property <length> mid-y: (y0 + y1) / 2;
+            property <int> min-size: 64;
+            function commit() {
+                Job.setcrop(cl, cr, ct, cb);
+                dl = -1;
+                dr = -1;
+                dt = -1;
+                db = -1;
+            }
+
+            // Shade what will be cut away.
+            Rectangle { x: overlay.ox; y: overlay.oy; width: overlay.pw; height: overlay.y0 - overlay.oy; background: #000000B0; }
+            Rectangle { x: overlay.ox; y: overlay.y1; width: overlay.pw; height: overlay.oy + overlay.ph - overlay.y1; background: #000000B0; }
+            Rectangle { x: overlay.ox; y: overlay.y0; width: overlay.x0 - overlay.ox; height: overlay.y1 - overlay.y0; background: #000000B0; }
+            Rectangle { x: overlay.x1; y: overlay.y0; width: overlay.ox + overlay.pw - overlay.x1; height: overlay.y1 - overlay.y0; background: #000000B0; }
+            Rectangle {
+                x: overlay.x0;
+                y: overlay.y0;
+                width: overlay.x1 - overlay.x0;
+                height: overlay.y1 - overlay.y0;
+                border-width: 1.5px;
+                border-color: Tokens.accent;
+            }
+
+            Handle {
+                x: overlay.mid-x - self.width / 2;
+                y: overlay.y0 - self.height / 2;
+                dragged(px, py) => {
+                    overlay.dt = max(0, min(round((py - overlay.oy) / 1px / overlay.s), Job.srch - overlay.cb - overlay.min-size));
+                }
+                released => { overlay.commit(); }
+            }
+            Handle {
+                x: overlay.mid-x - self.width / 2;
+                y: overlay.y1 - self.height / 2;
+                dragged(px, py) => {
+                    overlay.db = max(0, min(round((overlay.oy + overlay.ph - py) / 1px / overlay.s), Job.srch - overlay.ct - overlay.min-size));
+                }
+                released => { overlay.commit(); }
+            }
+            Handle {
+                vertical: true;
+                x: overlay.x0 - self.width / 2;
+                y: overlay.mid-y - self.height / 2;
+                dragged(px, py) => {
+                    overlay.dl = max(0, min(round((px - overlay.ox) / 1px / overlay.s), Job.srcw - overlay.cr - overlay.min-size));
+                }
+                released => { overlay.commit(); }
+            }
+            Handle {
+                vertical: true;
+                x: overlay.x1 - self.width / 2;
+                y: overlay.mid-y - self.height / 2;
+                dragged(px, py) => {
+                    overlay.dr = max(0, min(round((overlay.ox + overlay.pw - px) / 1px / overlay.s), Job.srcw - overlay.cl - overlay.min-size));
+                }
+                released => { overlay.commit(); }
+            }
+
+            // Live size readout while editing.
+            if overlay.dl >= 0 || overlay.dr >= 0 || overlay.dt >= 0 || overlay.db >= 0: Rectangle {
+                width: size-text.preferred-width + 20px;
+                height: size-text.preferred-height + 12px;
+                border-radius: 6px;
+                background: #101318D0;
+                size-text := Text {
+                    text: (Job.srcw - overlay.cl - overlay.cr) + " × " + (Job.srch - overlay.ct - overlay.cb);
+                    color: Tokens.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+            }
+        }
+
+        // Busy badge while a new frame renders over an old one.
+        if Job.framebusy && Job.has-frame: Rectangle {
+            x: parent.width - self.width - 10px;
+            y: 10px;
+            height: 26px;
+            width: busy-row.preferred-width + 18px;
+            border-radius: 12px;
+            background: #101318D0;
+            busy-row := HorizontalLayout {
+                x: 9px;
+                spacing: 6px;
+                alignment: center;
+                VerticalLayout { alignment: center; Spinner { size: 12px; } }
+                Text {
+                    text: root.filtered ? "Rendering exact frame…" : "Seeking…";
+                    color: Tokens.text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if Job.frameinfo != "": Text {
+            x: 10px;
+            y: parent.height - self.height - 10px;
+            text: Job.frameinfo + (Job.hdr ? " · HDR shown tone-mapped" : "");
+            color: Tokens.text;
+            font-size: 11px;
+            stroke: #000000;
+            stroke-width: 1.5px;
+            stroke-style: outside;
+        }
+    }
+
+    // ---- Scrub bar ----
+    HorizontalLayout {
+        spacing: 8px;
+        IconButton { text: "⏪"; enabled: Job.loaded; clicked => { root.step(-60); } }
+        IconButton { text: "◀"; enabled: Job.loaded; clicked => { root.step(-10); } }
+        scrub := Rectangle {
+            horizontal-stretch: 1;
+            height: 28px;
+            property <length> knob: 16px;
+            Rectangle {
+                x: scrub.knob / 2;
+                y: (parent.height - 4px) / 2;
+                width: parent.width - scrub.knob;
+                height: 4px;
+                border-radius: 2px;
+                background: Tokens.raised;
+                Rectangle {
+                    x: 0;
+                    width: root.position * parent.width;
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: Tokens.accent;
+                }
+            }
+            Rectangle {
+                x: root.position * (parent.width - scrub.knob);
+                y: (parent.height - scrub.knob) / 2;
+                width: scrub.knob;
+                height: scrub.knob;
+                border-radius: scrub.knob / 2;
+                background: scrub-touch.pressed ? Tokens.text : Tokens.accent;
+            }
+            scrub-touch := TouchArea {
+                mouse-cursor: pointer;
+                moved => {
+                    if self.pressed {
+                        root.position = max(0, min(1, (self.mouse-x - scrub.knob / 2) / (scrub.width - scrub.knob)));
+                    }
+                }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        root.position = max(0, min(1, (self.mouse-x - scrub.knob / 2) / (scrub.width - scrub.knob)));
+                    }
+                    if e.kind == PointerEventKind.up {
+                        root.request();
+                    }
+                }
+            }
+        }
+        IconButton { text: "▶"; enabled: Job.loaded; clicked => { root.step(10); } }
+        IconButton { text: "⏩"; enabled: Job.loaded; clicked => { root.step(60); } }
+    }
+
+    // ---- Mode, crop actions ----
+    HorizontalLayout {
+        spacing: 8px;
+        Segmented {
+            labels: ["Source", "After filters"];
+            current: root.filtered ? 1 : 0;
+            item-height: 26px;
+            picked(i) => {
+                root.filtered = i == 1;
+                root.request();
+            }
+        }
+        PrimaryButton {
+            text: Job.busy ? "Working…" : "Auto-crop";
+            quiet: true;
+            enabled: !Job.busy;
+            clicked => { Job.autocrop(); }
+        }
+        PrimaryButton {
+            text: "No crop";
+            quiet: true;
+            enabled: !Job.busy && (Job.cropl + Job.cropr + Job.cropt + Job.cropb) > 0;
+            clicked => { Job.setcrop(0, 0, 0, 0); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: root.filtered ? "Exact frame from the encode script" : "Drag the edges to adjust the crop";
+            color: Tokens.dim;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ---- Audio -------------------------------------------------------------------
+
+component AudioRowView inherits Rectangle {
+    in property <AudioRow> track;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> is-open;
+    callback toggle-open();
+    callback close();
+    property <bool> reencodes: root.track.target != "copy" && root.track.target != "dts_core";
+    property <int> maxch: min(root.track.max-channels, root.track.target == "ac3" || root.track.target == "eac3" ? 6 : 8);
+    function send(t: string, b: int, c: int, d: int, n: bool, title: string) {
+        Job.audioedit(root.index, t, b, c, d, n, title);
+    }
+    border-radius: 6px;
+    background: root.is-open ? Tokens.tint : Tokens.raised;
+    border-width: root.is-open ? 1px : 0px;
+    border-color: Tokens.accent;
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: (root.index + 1) + "."; color: Tokens.dim; font-size: Tokens.body; vertical-alignment: center; }
+            Text {
+                horizontal-stretch: 1;
+                text: root.track.label;
+                color: Tokens.text;
+                font-size: Tokens.body;
+                overflow: elide;
+                vertical-alignment: center;
+                TouchArea { mouse-cursor: pointer; clicked => { root.toggle-open(); } }
+            }
+            if root.track.is-default: VerticalLayout { alignment: center; Chip { text: "default"; tone: Tokens.good; } }
+            IconButton { text: "▲"; enabled: root.index > 0; clicked => { Job.reorder(root.index, root.index - 1); root.close(); } }
+            IconButton { text: "▼"; enabled: root.index < root.count - 1; clicked => { Job.reorder(root.index, root.index + 1); root.close(); } }
+            IconButton { text: root.is-open ? "✓" : "✎"; clicked => { root.toggle-open(); } }
+        }
+        if root.is-open: VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Caption { text: "Format (from " + root.track.source + ")"; }
+                    Select {
+                        value: root.track.target;
+                        options: root.track.dts-core
+                            ? [{value: "copy", label: "Keep as it is (no re-encode)"}, {value: "ac3", label: "Dolby Digital (AC-3)"}, {value: "eac3", label: "Dolby Digital Plus (E-AC-3)"}, {value: "aac", label: "AAC"}, {value: "opus", label: "Opus"}, {value: "flac", label: "FLAC (lossless)"}, {value: "dts_core", label: "DTS core (no re-encode)"}]
+                            : [{value: "copy", label: "Keep as it is (no re-encode)"}, {value: "ac3", label: "Dolby Digital (AC-3)"}, {value: "eac3", label: "Dolby Digital Plus (E-AC-3)"}, {value: "aac", label: "AAC"}, {value: "opus", label: "Opus"}, {value: "flac", label: "FLAC (lossless)"}];
+                        // A new format starts from its own default bitrate.
+                        picked(v) => { root.send(v, 0, root.track.channels, root.track.delay, root.track.normalise, root.track.title); }
+                    }
+                }
+                if root.reencodes && root.track.target != "flac": VerticalLayout {
+                    width: 120px;
+                    spacing: 4px;
+                    Caption { text: "Bitrate"; }
+                    Select {
+                        value: root.track.bitrate;
+                        options: root.track.target == "ac3"
+                            ? [{value: "192", label: "192 kb/s"}, {value: "224", label: "224 kb/s"}, {value: "256", label: "256 kb/s"}, {value: "384", label: "384 kb/s"}, {value: "448", label: "448 kb/s"}, {value: "640", label: "640 kb/s"}]
+                            : root.track.target == "eac3"
+                            ? [{value: "256", label: "256 kb/s"}, {value: "384", label: "384 kb/s"}, {value: "448", label: "448 kb/s"}, {value: "640", label: "640 kb/s"}, {value: "768", label: "768 kb/s"}, {value: "1024", label: "1024 kb/s"}, {value: "1536", label: "1536 kb/s"}]
+                            : root.track.target == "aac"
+                            ? [{value: "128", label: "128 kb/s"}, {value: "160", label: "160 kb/s"}, {value: "192", label: "192 kb/s"}, {value: "256", label: "256 kb/s"}, {value: "320", label: "320 kb/s"}, {value: "384", label: "384 kb/s"}, {value: "448", label: "448 kb/s"}, {value: "512", label: "512 kb/s"}]
+                            : [{value: "96", label: "96 kb/s"}, {value: "128", label: "128 kb/s"}, {value: "160", label: "160 kb/s"}, {value: "192", label: "192 kb/s"}, {value: "256", label: "256 kb/s"}, {value: "320", label: "320 kb/s"}, {value: "384", label: "384 kb/s"}, {value: "448", label: "448 kb/s"}, {value: "512", label: "512 kb/s"}];
+                        picked(v) => { root.send(root.track.target, v.to-float(), root.track.channels, root.track.delay, root.track.normalise, root.track.title); }
+                    }
+                }
+                if root.reencodes && root.track.target == "flac": Rectangle { width: 120px; }
+                if root.reencodes: VerticalLayout {
+                    width: 120px;
+                    spacing: 4px;
+                    Caption { text: "Channels"; }
+                    Select {
+                        value: root.track.channels;
+                        options: root.maxch >= 8
+                            ? [{value: "1", label: "Mono"}, {value: "2", label: "Stereo"}, {value: "6", label: "5.1"}, {value: "8", label: "7.1"}]
+                            : root.maxch >= 6
+                            ? [{value: "1", label: "Mono"}, {value: "2", label: "Stereo"}, {value: "6", label: "5.1"}]
+                            : root.maxch >= 2
+                            ? [{value: "1", label: "Mono"}, {value: "2", label: "Stereo"}]
+                            : [{value: "1", label: "Mono"}];
+                        picked(v) => { root.send(root.track.target, root.track.bitrate, v.to-float(), root.track.delay, root.track.normalise, root.track.title); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Caption { text: "Title"; }
+                    Field {
+                        committed-text: root.track.title;
+                        placeholder: "Track name shown by players";
+                        committed(t) => { root.send(root.track.target, root.track.bitrate, root.track.channels, root.track.delay, root.track.normalise, t); }
+                    }
+                }
+                VerticalLayout {
+                    width: 120px;
+                    spacing: 4px;
+                    Caption { text: "Delay (ms)"; }
+                    Field {
+                        committed-text: root.track.delay;
+                        input-type: number;
+                        committed(t) => { root.send(root.track.target, root.track.bitrate, root.track.channels, max(-10000, min(10000, t.to-float())), root.track.normalise, root.track.title); }
+                    }
+                }
+                VerticalLayout {
+                    width: 120px;
+                    alignment: end;
+                    PrimaryButton {
+                        text: "Remove";
+                        quiet: true;
+                        danger: true;
+                        clicked => { root.close(); Job.audioremove(root.index); }
+                    }
+                }
+            }
+            if root.reencodes: Toggle {
+                text: "Normalise loudness to −23 LUFS (one fixed gain, mix untouched)";
+                checked: root.track.normalise;
+                toggled(c) => { root.send(root.track.target, root.track.bitrate, root.track.channels, root.track.delay, c, root.track.title); }
+            }
+        }
+    }
+}
+
+export component AudioEditor inherits Card {
+    title: "Audio";
+    trailing: "Lossless first, then AC-3 · click a track to change it";
+    for row[i] in Job.audio: AudioRowView {
+        track: row;
+        index: i;
+        count: Job.audio.length;
+        is-open: App.audio-open == i;
+        toggle-open => { App.audio-open = App.audio-open == i ? -1 : i; }
+        close => { App.audio-open = -1; }
+    }
+    if Job.audio.length == 0: Text { text: "No audio tracks"; color: Tokens.dim; font-size: 12px; }
+    if Job.audiosources.length > 0: HorizontalLayout {
+        spacing: 8px;
+        add-sel := Select {
+            horizontal-stretch: 1;
+            property <string> chosen: Job.audiosources[0].value;
+            options: Job.audiosources;
+            value: self.chosen;
+            picked(v) => { self.chosen = v; }
+        }
+        PrimaryButton { text: "Add track"; quiet: true; clicked => { Job.audioadd(add-sel.chosen.to-float()); } }
+    }
+}
+
+// ---- Subtitles ---------------------------------------------------------------
+
+component SubRowView inherits Rectangle {
+    in property <SubRow> track;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> is-open;
+    callback toggle-open();
+    callback close();
+    function send(lang: string, title: string, def: bool, forced: bool, only: bool, ocr: bool) {
+        Job.subedit(root.index, lang, title, def, forced, only, ocr);
+    }
+    border-radius: 6px;
+    background: root.is-open ? Tokens.tint : Tokens.raised;
+    border-width: root.is-open ? 1px : 0px;
+    border-color: Tokens.accent;
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: (root.index + 1) + "."; color: Tokens.dim; font-size: Tokens.body; vertical-alignment: center; }
+            Text {
+                horizontal-stretch: 1;
+                text: root.track.label;
+                color: Tokens.text;
+                font-size: Tokens.body;
+                overflow: elide;
+                vertical-alignment: center;
+                TouchArea { mouse-cursor: pointer; clicked => { root.toggle-open(); } }
+            }
+            if root.track.is-default: VerticalLayout { alignment: center; Chip { text: "default"; tone: Tokens.good; } }
+            if root.track.forced: VerticalLayout { alignment: center; Chip { text: "forced"; tone: Tokens.warn; } }
+            if root.track.ocr: VerticalLayout { alignment: center; Chip { text: "OCR"; tone: Tokens.accent; } }
+            IconButton { text: "▲"; enabled: root.index > 0; clicked => { Job.submove(root.index, root.index - 1); root.close(); } }
+            IconButton { text: "▼"; enabled: root.index < root.count - 1; clicked => { Job.submove(root.index, root.index + 1); root.close(); } }
+            IconButton { text: root.is-open ? "✓" : "✎"; clicked => { root.toggle-open(); } }
+        }
+        if root.is-open: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    width: 90px;
+                    spacing: 4px;
+                    Caption { text: "Language"; }
+                    Field {
+                        committed-text: root.track.language;
+                        placeholder: "eng";
+                        committed(t) => { root.send(t, root.track.title, root.track.is-default, root.track.forced, root.track.forced-only, root.track.ocr); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Caption { text: "Title"; }
+                    Field {
+                        committed-text: root.track.title;
+                        placeholder: "Track name shown by players";
+                        committed(t) => { root.send(root.track.language, t, root.track.is-default, root.track.forced, root.track.forced-only, root.track.ocr); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    PrimaryButton {
+                        text: "Remove";
+                        quiet: true;
+                        danger: true;
+                        clicked => { root.close(); Job.subremove(root.index); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Toggle {
+                    text: "Default track";
+                    checked: root.track.is-default;
+                    toggled(c) => { root.send(root.track.language, root.track.title, c, root.track.forced, root.track.forced-only, root.track.ocr); }
+                }
+                Toggle {
+                    text: "Forced";
+                    checked: root.track.forced;
+                    enabled: !root.track.forced-only;
+                    toggled(c) => { root.send(root.track.language, root.track.title, root.track.is-default, c, root.track.forced-only, root.track.ocr); }
+                }
+            }
+            if root.track.can-forced-only: Toggle {
+                text: "Forced captions only (for foreign-language lines)";
+                checked: root.track.forced-only;
+                toggled(c) => { root.send(root.track.language, root.track.title, root.track.is-default, c, c, root.track.ocr); }
+            }
+            if root.track.can-ocr: Toggle {
+                text: "Convert to text (OCR with Tesseract)";
+                checked: root.track.ocr;
+                toggled(c) => { root.send(root.track.language, root.track.title, root.track.is-default, root.track.forced, root.track.forced-only, c); }
+            }
+        }
+    }
+}
+
+export component SubtitleEditor inherits Card {
+    title: "Subtitles";
+    trailing: Job.subs.length == 0 ? "None kept" : Job.subs.length + (Job.subs.length == 1 ? " track" : " tracks");
+    for row[i] in Job.subs: SubRowView {
+        track: row;
+        index: i;
+        count: Job.subs.length;
+        is-open: App.subs-open == i;
+        toggle-open => { App.subs-open = App.subs-open == i ? -1 : i; }
+        close => { App.subs-open = -1; }
+    }
+    property <string> chosen: Job.subsources.length > 0 ? Job.subsources[0].value : "";
+    HorizontalLayout {
+        spacing: 8px;
+        if Job.subsources.length > 0: Select {
+            horizontal-stretch: 1;
+            options: Job.subsources;
+            value: root.chosen;
+            picked(v) => { root.chosen = v; }
+        }
+        if Job.subsources.length > 0: PrimaryButton { text: "Add track"; quiet: true; clicked => { Job.subadd(root.chosen.to-float()); } }
+        if Job.subsources.length == 0: Rectangle { horizontal-stretch: 1; }
+        PrimaryButton { text: "Add file…"; quiet: true; clicked => { Job.browse-subtitle(); } }
+    }
+}
+
+// ---- Chapters ----------------------------------------------------------------
+
+export component ChapterEditor inherits Card {
+    in property <float> position: 0.3;
+    property <bool> custom: Job.chaptermode == "custom";
+    in-out property <bool> show-all;
+    property <int> shown: show-all || Job.chapters.length <= 8 ? Job.chapters.length : 8;
+    property <string> every: "5";
+    title: "Chapters";
+    trailing: Job.chaptersummary;
+    HorizontalLayout {
+        spacing: 8px;
+        Select {
+            width: 220px;
+            value: Job.chaptermode;
+            options: [{value: "keep", label: "Keep the source's chapters"}, {value: "custom", label: "Edit chapters"}, {value: "none", label: "No chapters"}];
+            picked(v) => { Job.chapmode(v); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PrimaryButton { text: "Import…"; quiet: true; clicked => { Job.import-chapters(); } }
+        PrimaryButton { text: "Export…"; quiet: true; enabled: Job.chapters.length > 0; clicked => { Job.export-chapters(); } }
+    }
+    for c[i] in Job.chapters: HorizontalLayout {
+        visible: i < root.shown;
+        height: i < root.shown ? 32px : 0px;
+        spacing: 8px;
+        Text { width: 22px; text: (i + 1) + "."; color: Tokens.dim; font-size: 12px; vertical-alignment: center; }
+        Field {
+            width: 110px;
+            enabled: root.custom;
+            mono: true;
+            committed-text: c.time;
+            committed(t) => { Job.chaptime(i, t); }
+        }
+        Field {
+            horizontal-stretch: 1;
+            enabled: root.custom;
+            committed-text: c.title;
+            committed(t) => { Job.chaprename(i, t); }
+        }
+        if root.custom: IconButton { text: "✕"; clicked => { Job.chapremove(i); } }
+    }
+    if Job.chapters.length > 8: HorizontalLayout {
+        alignment: start;
+        PrimaryButton {
+            text: root.show-all ? "Show fewer" : "Show all " + Job.chapters.length;
+            quiet: true;
+            clicked => { root.show-all = !root.show-all; }
+        }
+    }
+    if root.custom: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        PrimaryButton { text: "Add at preview position"; quiet: true; clicked => { Job.chapadd(root.position); } }
+        Select {
+            width: 120px;
+            value: root.every;
+            options: [{value: "5", label: "Every 5 min"}, {value: "10", label: "Every 10 min"}, {value: "15", label: "Every 15 min"}, {value: "20", label: "Every 20 min"}];
+            picked(v) => { root.every = v; }
+        }
+        PrimaryButton { text: "Generate"; quiet: true; clicked => { Job.chapevery(root.every.to-float()); } }
+        PrimaryButton { text: "Renumber"; quiet: true; clicked => { Job.chaprenumber(); } }
+    }
+    if !root.custom && Job.chaptermode == "keep" && Job.chapters.length > 0: Text {
+        text: "Choose “Edit chapters” to rename, retime or add chapters.";
+        color: Tokens.dim;
+        font-size: 11px;
+    }
+}
+
+// ---- The page ----------------------------------------------------------------
+
+export component EncodePage inherits Rectangle {
+
+    // ---- Drop zone ----
+    if !Job.loaded || App.picking: VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(root.width - 96px, 640px);
+                spacing: Tokens.gap;
+                if Job.error != "": Banner { text: Job.error; dismissed => { Job.dismiss(); } }
+                Rectangle {
+                    height: 320px;
+                    border-radius: 16px;
+                    background: App.drag-over ? Tokens.tint : Tokens.surface;
+                    border-width: 1.5px;
+                    border-color: App.drag-over ? Tokens.accent : Tokens.border;
+                    animate background { duration: 150ms; }
+                    VerticalLayout {
+                        alignment: center;
+                        padding-left: 48px;
+                        padding-right: 48px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            alignment: center;
+                            height: 44px;
+                            if !Job.busy: VerticalLayout { alignment: center; DropArrow { } }
+                            if Job.busy: VerticalLayout { alignment: center; Spinner { size: 32px; } }
+                        }
+                        Text {
+                            text: Job.copying ? Prefs.t("Copying the disc's main title…", "Mining the disc's main title…")
+                                : Job.busy ? Prefs.t("Working…", "Stoking the fire…")
+                                : Prefs.t("Drop a film or a folder here", "Bring your raw ore");
+                            color: Tokens.text;
+                            font-size: Tokens.hero;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: Job.busy ? Job.status : Prefs.t(
+                                "A film opens for checking; a folder queues every MKV or M2TS in it; a Blu-ray or DVD folder opens its main title. Quality Default: x265 10-bit, auto-crop, lossless audio then AC-3, HDR and Dolby Vision kept, at most a third of the source size.",
+                                "Drop a rip to work it at the anvil, a folder to fill the smelter, or a Blu-ray or DVD to mine its main title. The house alloy: x265 10-bit, trimmed of black bars, lossless audio then AC-3, HDR and Dolby Vision kept, at most a third of the ore's weight.");
+                            color: Tokens.dim;
+                            font-size: Tokens.body;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            padding-top: 8px;
+                            path-field := Field {
+                                horizontal-stretch: 1;
+                                height: 36px;
+                                border-radius: Tokens.radius;
+                                font-size: Tokens.body;
+                                enabled: !Job.busy;
+                                placeholder: "Or type or paste a path, e.g. ~/Rips/Film (2026)/title_t00.mkv";
+                                placeholder-italic: false;
+                                committed(t) => { if t != "" { Job.open(t); } }
+                            }
+                            PrimaryButton {
+                                text: "Open";
+                                enabled: path-field.text != "" && !Job.busy;
+                                clicked => { Job.open(path-field.text); }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            PrimaryButton { text: Prefs.t("Browse for a film…", "Find ore…"); quiet: true; enabled: !Job.busy; clicked => { Job.browse-file(); } }
+                            PrimaryButton { text: Prefs.t("Add a folder to the queue…", "Fill the smelter from a folder…"); quiet: true; enabled: !Job.busy; clicked => { Job.browse-folder(); } }
+                            if App.picking && !Job.copying: PrimaryButton { text: "Cancel"; quiet: true; clicked => { App.picking = false; } }
+                            if Job.copying: PrimaryButton { text: "Stop copying"; quiet: true; danger: true; clicked => { Job.stop(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Job editor ----
+    editor := PageScroll {
+        visible: Job.loaded && !App.picking;
+        page-height: editor-col.preferred-height;
+        editor-col := VerticalLayout {
+            width: parent.width;
+            if Job.error != "": VerticalLayout {
+                padding: 24px;
+                padding-bottom: 0px;
+                Banner { text: Job.error; dismissed => { Job.dismiss(); } }
+            }
+            HorizontalLayout {
+                padding: 24px;
+                spacing: Tokens.gap;
+                alignment: stretch;
+
+                // Left column
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    spacing: Tokens.gap;
+
+                    Card {
+                        title: Prefs.t("Source", "Ore");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: Job.summary;
+                                color: Tokens.text;
+                                font-size: Tokens.heading;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            PrimaryButton { text: Prefs.t("Open another", "Other ore"); quiet: true; enabled: !Job.busy; clicked => { App.picking = true; } }
+                        }
+                        if Job.titles.length > 1: HorizontalLayout {
+                            spacing: 8px;
+                            Caption { text: "Disc title"; vertical-alignment: center; }
+                            Select {
+                                horizontal-stretch: 1;
+                                enabled: !Job.busy;
+                                options: Job.titles;
+                                value: Job.open-title;
+                                // Choosing another title copies it and opens it.
+                                picked(v) => { if v != Job.open-title { Job.opentitle(v); } }
+                            }
+                        }
+                        if Job.origin != "": Text {
+                            text: Job.origin;
+                            color: Tokens.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for b in Job.badges: Chip { text: b.text; tone: b.warm ? Tokens.warn : Tokens.accent; }
+                        }
+                        if Job.rules != "": Text {
+                            text: Prefs.t("Preset rules applied: ", "Alloy rules applied: ") + Job.rules;
+                            color: Tokens.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Card {
+                        title: "Picture";
+                        trailing: Job.crop;
+                        preview := PreviewPane { }
+                    }
+
+                    AudioEditor { }
+                    SubtitleEditor { }
+                    ChapterEditor { position: preview.position; }
+                }
+
+                // Right column
+                VerticalLayout {
+                    min-width: 300px;
+                    preferred-width: 420px;
+                    max-width: 420px;
+                    horizontal-stretch: 0;
+                    alignment: start;
+                    spacing: Tokens.gap;
+
+                    Card {
+                        title: Prefs.t("Preset", "Alloy");
+                        Select {
+                            large: true;
+                            options: Job.usable-presets;
+                            value: Job.preset;
+                            picked(v) => { Job.choose(v); }
+                        }
+                        Text {
+                            text: Job.preset-description;
+                            color: Tokens.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Card {
+                        title: Prefs.t("How long will it take?", "How long in the forge?");
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                PrimaryButton {
+                                    text: Job.estimating ? "Stop" : (Job.estimate != "" ? "Estimate again" : "Estimate time");
+                                    quiet: true;
+                                    enabled: !Job.busy;
+                                    clicked => { if Job.estimating { Job.estimatestop(); } else { Job.estimatetime(); } }
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: Job.estimate != "" ? Job.estimate : "Times a few short encodes with these settings on this machine (about a minute).";
+                                color: Job.estimate != "" && !Job.estimating ? Tokens.text : Tokens.dim;
+                                font-size: Job.estimate != "" && !Job.estimating ? Tokens.body : 12px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if Job.warnings.length > 0: Card {
+                        title: Prefs.t("Before you queue", "Before it goes in the smelter");
+                        fill: Tokens.caution;
+                        stroke: Tokens.caution-border;
+                        for w in Job.warnings: Text {
+                            text: "•  " + w;
+                            color: Tokens.text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Card {
+                        title: Prefs.t("Steps", "Forging steps");
+                        trailing: Job.steps.length + " steps" + (App.advanced ? "" : " · commands in Advanced");
+                        for s[i] in Job.steps: VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: (i + 1) + "  " + s.title;
+                                color: Tokens.text;
+                                font-size: Tokens.body;
+                                overflow: elide;
+                            }
+                            if App.advanced && s.command != "": SelectableText {
+                                text: s.command;
+                                font-family: Tokens.mono;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- The whole page takes drops ----
+    // Over the empty page the card lights up; over an open job an overlay
+    // says the drop replaces it.
+    if App.drag-over && Job.loaded && !App.picking: Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: parent.height - 24px;
+        border-radius: 16px;
+        background: Tokens.bg.with-alpha(0.92);
+        Rectangle {
+            border-radius: 16px;
+            background: Tokens.tint;
+            border-width: 1.5px;
+            border-color: Tokens.accent;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout { alignment: center; DropArrow { } }
+            Text {
+                text: Prefs.t("Drop to open instead", "Drop to swap the ore");
+                color: Tokens.text;
+                font-size: Tokens.hero;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "A folder of films goes to the queue; the open job stays as it is until a film opens.";
+                color: Tokens.dim;
+                font-size: Tokens.body;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

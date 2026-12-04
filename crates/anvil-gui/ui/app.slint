@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Anvil contributors (see AUTHORS)
+//
+// The main window: navigation rail, header and the five pages
+// (Main.qml in the Qt app).
+
+import { Tokens, Prefs, Util, Opt, PrimaryButton, NavButton, Spinner, Segmented } from "widgets.slint";
+import { Job, Queue, Editor, App } from "state.slint";
+import { EncodePage } from "encode.slint";
+import { QueuePage, FiltersPage, ToolsPage } from "pages.slint";
+import { PresetsPage } from "presets.slint";
+
+export { Job, Queue, Editor, App, Prefs, Util, Tokens }
+
+export component AppWindow inherits Window {
+    title: "Anvil";
+    icon: @image-url("../assets/anvil.png");
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 1000px;
+    min-height: 640px;
+    background: Tokens.bg;
+    default-font-size: Tokens.body;
+
+    // Implemented in Rust: does a drag carry local files, and which?
+    pure callback accepts(data-transfer) -> bool;
+    pure callback first-path(data-transfer) -> string;
+    // Encode: queue the job and start the queue straight away.
+    callback encode-now();
+
+    property <[string]> page-names: Prefs.forge
+        ? ["Forge", "Smelter", "Alloys", "Flux", "Tongs"]
+        : ["Encode", "Queue", "Presets", "Filters", "Tools"];
+    property <int> queued: Queue.active + Queue.waiting;
+
+    HorizontalLayout {
+        // ---- Navigation rail ----
+        Rectangle {
+            width: 72px;
+            background: Tokens.rail;
+            VerticalLayout {
+                padding-top: 16px;
+                spacing: 4px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 44px;
+                        height: 44px;
+                        source: @image-url("../assets/anvil.png");
+                    }
+                }
+                Rectangle { height: 16px; }
+                NavButton { glyph: "◉"; label: root.page-names[0]; active: App.page == 0; clicked => { App.page = 0; } }
+                NavButton {
+                    glyph: "☰";
+                    label: root.queued > 0 ? root.page-names[1] + " (" + root.queued + ")" : root.page-names[1];
+                    active: App.page == 1;
+                    clicked => { App.page = 1; }
+                }
+                NavButton { glyph: "◇"; label: root.page-names[2]; active: App.page == 2; clicked => { App.page = 2; } }
+                NavButton { glyph: "≋"; label: root.page-names[3]; active: App.page == 3; clicked => { App.page = 3; } }
+                NavButton {
+                    glyph: "⚙";
+                    label: root.page-names[4];
+                    active: App.page == 4;
+                    // Red dot when required tools are missing.
+                    dot: Job.tools-missing > 0;
+                    clicked => { App.page = 4; }
+                }
+            }
+        }
+
+        // ---- Main area ----
+        VerticalLayout {
+            horizontal-stretch: 1;
+            // Header
+            Rectangle {
+                height: 64px;
+                background: Tokens.bg;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: App.page == 0 && Job.loaded ? Job.source-name : root.page-names[App.page];
+                            color: Tokens.text;
+                            font-size: Tokens.heading;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if Job.busy: VerticalLayout { alignment: center; Spinner { size: 12px; } }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: Job.status;
+                                color: Job.busy ? Tokens.accent : Tokens.dim;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    // Simple / Advanced (Encode page only)
+                    if App.page == 0 && Job.loaded: VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            labels: ["Simple", "Advanced"];
+                            current: App.advanced ? 1 : 0;
+                            picked(i) => { App.advanced = i == 1; }
+                        }
+                    }
+                    if App.page == 0 && Job.loaded: VerticalLayout {
+                        alignment: center;
+                        PrimaryButton {
+                            text: Prefs.t("Add to queue", "To the smelter");
+                            quiet: true;
+                            enabled: !Job.busy && Job.steps.length > 0;
+                            clicked => { if Job.enqueue() { } }
+                        }
+                    }
+                    if App.page == 0 && Job.loaded: VerticalLayout {
+                        alignment: center;
+                        PrimaryButton {
+                            text: Prefs.t("Encode", "Hammer it");
+                            enabled: !Job.busy && Job.steps.length > 0;
+                            clicked => { root.encode-now(); }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Tokens.border; }
+
+            // Pages (only the current one is created, like a stack).
+            Rectangle {
+                vertical-stretch: 1;
+                if App.page == 0: EncodePage { }
+                if App.page == 1: QueuePage { open-encode => { App.page = 0; } }
+                if App.page == 2: PresetsPage { }
+                if App.page == 3: FiltersPage { open-encode => { App.page = 0; } }
+                if App.page == 4: ToolsPage { }
+            }
+        }
+    }
+
+    // ---- Drops anywhere on the Encode screen (rail and header included) ----
+    drop := DropArea {
+        width: 100%;
+        height: 100%;
+        can-drop(event) => {
+            if App.page != 0 || Job.busy || !root.accepts(event.data) { return DragAction.none; }
+            return DragAction.copy;
+        }
+        dropped(event) => {
+            Job.open(root.first-path(event.data));
+            return event.proposed-action;
+        }
+        changed has-drag => { App.slint-drag = self.has-drag; }
+    }
+}
