@@ -1,6 +1,6 @@
 # Anvil
 
-A Linux video encoding GUI in the spirit of StaxRip: simple on the surface, with every option available underneath. Rust engine, Qt 6 Quick (QML) front end via CXX-Qt.
+A Linux video encoding GUI in the spirit of StaxRip: simple on the surface, with every option available underneath. Rust engine, [Slint](https://slint.dev) front end (moved from Qt 6/QML in December 2026, same layout and behaviour).
 
 ![Anvil with a UHD Dolby Vision source loaded](docs/screenshot-uhd.png)
 
@@ -37,7 +37,7 @@ An optional theme for the name: your rip is the raw ore and Anvil the forge. Tur
 | VFR timecode extraction and re-mux | Planned as commands, tested |
 | mkvmerge mux with track order, flags and subtitle selection | Planned as commands, tested |
 | CLI (`probe`, `plan`, `autocrop`, `presets`) | Working |
-| Qt GUI shell (drop zone, source badges, preset picker, auto-crop, audio reorder, warnings, Simple/Advanced plan view) | Working |
+| GUI (Slint): drop zone, source badges, preset picker, crop editing, track and chapter editors, filters, queue, preset editor, Simple/Advanced plan view | Working |
 | Two-pass probe with timeout (headers, then the first video frame only); drag-and-drop paths with spaces | Working, tested |
 | Tool detection with versions (`anvil tools`, Tools page) | Working, tested |
 | Built-in job runner: parallel steps, live progress, Ctrl+C cancel, per-step logs (`anvil run`) | Working, tested end to end on UHD HDR sources |
@@ -69,7 +69,7 @@ An optional theme for the name: your rip is the raw ore and Anvil the forge. Tur
 | Drop files and folders anywhere on the Encode screen | Working |
 | Size target (at most a set share of the source, 33% by default) for every encoder: sample encodes pick each encoder's own quality value (CRF, QVBR, ICQ, QP or quantizer) | Working; tested with x265 and SVT-AV1 (1.7 GB of a 1.8 GB target) |
 | Time estimate before queueing ("Estimate time", `anvil estimate`): short timed encodes on this machine with the job's own settings | Working; within about 15% of the real encode in testing |
-| AppImage (Anvil and Qt; tools from your system) and Flatpak manifest (everything bundled) | AppImage built and tested; Flatpak needs a first build with Flathub access |
+| AppImage (Anvil only; tools from your system) and Flatpak manifest (everything bundled) | AppImage built and tested; Flatpak needs a first build with Flathub access |
 
 The engine plans jobs as pure data (files to write, commands to run, dependencies), which keeps every decision unit-testable, then the runner executes the plan and verifies the result. `anvil run` encodes from the command line, and **Encode** in the GUI queues the job and starts it straight away. Jobs wait in a held queue when added with **Add to queue**, so you can line up a batch and press **Start queue**.
 
@@ -79,48 +79,41 @@ The engine plans jobs as pure data (files to write, commands to run, dependencie
 
 ```
 crates/
-  anvil-core/   Qt-free engine: probe, model, audio, crop, presets, scriptgen, encoder, pipeline
+  anvil-core/   engine: probe, model, audio, crop, presets, scriptgen, encoder, pipeline
   anvil-cli/    `anvil` binary, shares the planner with the GUI
-  anvil-app/    `anvil-gui` binary: CXX-Qt bridge (src/bridge.rs, src/tokens.rs) + QML (qml/)
+  anvil-gui/    `anvil-gui` binary: controllers (src/controller/), Slint glue (src/ui.rs) + UI (ui/*.slint)
 presets/            Built-in presets (TOML), compiled into the core
 ```
 
 ## Quick install on CachyOS / Arch
 
 ```sh
-./install-cachyos.sh --install                         # build deps, build, test, install with a menu entry
-./install-cachyos.sh --with-tools --install            # also x265, SVT-AV1, MKVToolNix, VapourSynth and its plugins, dovi_tool...
-./install-cachyos.sh --help                            # all options (--gpu, --cpu-only, --no-gui, --skip-tests, --yes, --dry-run)
+./install.sh --install                  # build deps, build, test, install with a menu entry
+./install.sh --with-tools --install     # also x265, SVT-AV1, MKVToolNix, VapourSynth and its plugins, dovi_tool...
+./install.sh --help                     # all options (--gpu, --cpu-only, --no-gui, --skip-tests, --yes, --dry-run)
 ```
 
 Run it as your normal user; it uses `sudo` only for `pacman`.
 
-**GPU encoders.** The script asks once, at the start, whether to install your graphics card's encoder (NVEncC, QSVEncC or VCEEncC from the AUR; NVIDIA's also needs the 4 GB CUDA toolkit, so this can take a while). Answer no and Anvil stays CPU-only: no GPU encoders are installed, and the GPU presets and checks are hidden. `--gpu` or `--cpu-only` answers in advance, and the Tools page has a switch to change it later. The Presets page and the Encode page's preset list only show presets this machine can use; "Show them" lists the rest. Optional packages that are missing from your repositories or the AUR are skipped with a warning rather than stopping the build.
+**GPU encoders.** The script asks once, at the start, whether to install your graphics card's encoder (NVEncC, QSVEncC or VCEEncC from the AUR; NVIDIA's also needs the 4 GB CUDA toolkit, so this can take a while). Answer no and none are installed now. The answer only affects installing: Anvil works out what it can use from the machine itself, so an encoder that is already installed (NVEncC from an earlier run, say) still gets its presets. `--gpu` or `--cpu-only` answers in advance; rerun with `--gpu` to add yours later. The Presets page and the Encode page's preset list only show presets this machine can use; "Show them" lists the rest. Optional packages that are missing from your repositories or the AUR are skipped with a warning rather than stopping the build.
 
 ## AppImage and Flatpak
 
-**AppImage.** `bash packaging/appimage/build-appimage.sh` makes `dist/Anvil-x86_64.AppImage` with Anvil and its Qt libraries. The encoding tools come from your system (VapourSynth's Python plugins cannot be bundled reliably), and the Tools page lists anything missing. `./Anvil-x86_64.AppImage cli tools` runs the command-line tool.
+**AppImage.** `bash packaging/appimage/build-appimage.sh` makes `dist/Anvil-x86_64.AppImage`. The GUI needs only libraries every desktop has, so the AppImage holds just Anvil. The encoding tools come from your system (VapourSynth's Python plugins cannot be bundled reliably), and the Tools page lists anything missing. `./Anvil-x86_64.AppImage cli tools` runs the command-line tool.
 
 **Flatpak.** `packaging/flatpak/io.github.anvil_video.Anvil.yml` bundles FFmpeg, x265, x264, SVT-AV1, VapourSynth with BestSource and the filter plugins, MKVToolNix, MediaInfo, Tesseract, dovi_tool and hdr10plus_tool. Build it with `flatpak-builder` (instructions at the top of the file), or push a `v*` tag to GitHub and `.github/workflows/release.yml` builds both packages and attaches them to a release. `packaging/flatpak/pin-commits.py` pins every source to its commit. The app id uses a placeholder (`io.github.anvil_video`): change it to your own GitHub name before publishing on Flathub.
 
 ## Building by hand
 
-Requirements: Rust 1.85+, FFmpeg (ffprobe) on `PATH`. For the GUI: Qt 6 with Qt Quick and Quick Controls development files (Qt 6.4 or newer has been tested).
+Requirements: Rust 1.85+, FFmpeg (ffprobe) on `PATH`. For the GUI: the fontconfig and xkbcommon development files (Debian/Ubuntu: `libfontconfig1-dev libxkbcommon-dev`; Arch has them in `fontconfig` and `libxkbcommon`).
 
 ```sh
-# Core and CLI only (no Qt needed)
-cargo build
+cargo build            # core, CLI and GUI
 cargo test
-
-# GUI
-# Debian/Ubuntu: sudo apt install qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls \
-#   qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-templates
-# Arch: sudo pacman -S qt6-declarative
-cargo build -p anvil-app
-cargo run -p anvil-app
+cargo run -p anvil-gui
 ```
 
-If CXX-Qt cannot find Qt, point it at `qmake6` with `QMAKE=/usr/bin/qmake6`.
+**Dropping files from the file manager.** Slint's standard (winit) backend does not pass drops from other apps on yet, so Anvil reads winit's own file-drop events, which exist on X11 only. On a Wayland desktop Anvil therefore runs through XWayland, which every mainstream desktop provides. `ANVIL_WAYLAND=1 anvil-gui` runs natively on Wayland instead (sharper with fractional scaling, but drops do not work; Browse does). Built with `cargo build -p anvil-gui --features qt`, Anvil uses Slint's Qt backend, which handles drops on Wayland too but needs Qt 6 again.
 
 ## Trying it
 
@@ -174,8 +167,8 @@ cargo run -- presets
 cargo run -- presets --show av1-archive
 
 # GUI with a saved probe, Advanced view, headless screenshot
-cargo run -p anvil-app -- --load-probe crates/anvil-core/tests/fixtures/uhd_dovi_p7_truehd.json --advanced
-QT_QPA_PLATFORM=offscreen cargo run -p anvil-app -- --open film.mkv --screenshot shot.png
+cargo run -p anvil-gui -- --load-probe crates/anvil-core/tests/fixtures/uhd_dovi_p7_truehd.json --advanced
+xvfb-run cargo run -p anvil-gui -- --open film.mkv --screenshot shot.png
 ```
 
 ## User presets
@@ -214,7 +207,7 @@ Conditions: `resolution` (`sd`, `hd`, `uhd`), `hdr`, `dolby_vision`, `interlaced
 
 ## VapourSynth plugins
 
-VapourSynth R80 and later (CachyOS ships R81) no longer load plugins from `/usr/lib/vapoursynth` or `vapoursynth.conf`, and the AUR plugin packages fail to build against it. So Anvil keeps its own plugin set: `./install-cachyos.sh --with-tools` runs `packaging/scripts/install-vs-plugins.py`, which takes each plugin's official PyPI build (checksum checked, no pip needed) and unpacks it into `~/.local/share/anvil/vs`. Anvil points VapourSynth there with `VAPOURSYNTH_EXTRA_PLUGIN_PATH`. Nothing is installed system-wide.
+VapourSynth R80 and later (CachyOS ships R81) no longer load plugins from `/usr/lib/vapoursynth` or `vapoursynth.conf`, and the AUR plugin packages fail to build against it. So Anvil keeps its own plugin set: `./install.sh --with-tools` runs `packaging/scripts/install-vs-plugins.py`, which takes each plugin's official PyPI build (checksum checked, no pip needed) and unpacks it into `~/.local/share/anvil/vs`. Anvil points VapourSynth there with `VAPOURSYNTH_EXTRA_PLUGIN_PATH`. Nothing is installed system-wide.
 
 | Filter | Plugin |
 | --- | --- |
@@ -243,4 +236,4 @@ The command-line program is `anvil`. If you also have Foundry (the Ethereum tool
 
 Anvil is free software, licensed under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). You may use, study, change and share it; if you distribute a changed version, you must offer its source under the same licence. It comes with no warranty. Contributors are listed in [AUTHORS](AUTHORS).
 
-The encoding tools Anvil drives (x264, x265, FFmpeg, MKVToolNix, VapourSynth and others) run as separate programs under their own licences. The AppImage includes Qt 6 under the LGPL-3.0, and the Flatpak builds several of the tools from source. [THIRD-PARTY.md](THIRD-PARTY.md) lists every component, its licence and where its source is; the same notice is installed with both packages and summarised on the Tools page.
+The encoding tools Anvil drives (x264, x265, FFmpeg, MKVToolNix, VapourSynth and others) run as separate programs under their own licences. The interface is built with Slint, used under the GPL version 3, and the Flatpak builds several of the tools from source. [THIRD-PARTY.md](THIRD-PARTY.md) lists every component, its licence and where its source is; the same notice is installed with both packages and summarised on the Tools page.

@@ -3,7 +3,7 @@
 # plugins, MKVToolNix, MediaInfo, Tesseract, dovi_tool and hdr10plus_tool.
 #
 # Build (needs network access to Flathub and the source hosts):
-#   flatpak install flathub org.kde.Sdk//6.9 org.kde.Platform//6.9 \
+#   flatpak install flathub org.freedesktop.Sdk//24.08 org.freedesktop.Platform//24.08 \
 #       org.freedesktop.Sdk.Extension.rust-stable//24.08
 #   flatpak-builder --user --install --force-clean build-dir \
 #       packaging/flatpak/io.github.anvil_video.Anvil.yml
@@ -14,16 +14,19 @@
 # and AMD encoders (NVEncC, QSVEncC, VCEEncC) are not bundled: VAAPI works
 # inside the sandbox through /dev/dri.
 app-id: io.github.anvil_video.Anvil
-runtime: org.kde.Platform
-runtime-version: "6.9"
-sdk: org.kde.Sdk
+# The GUI is built with Slint, so the plain Freedesktop runtime is enough.
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: anvil-gui
 finish-args:
   - --share=ipc
+  # X11 as well as Wayland: dropping files from the file manager needs X11
+  # (XWayland on a Wayland desktop), see crates/anvil-gui/src/main.rs.
   - --socket=wayland
-  - --socket=fallback-x11
+  - --socket=x11
   - --device=dri                 # VAAPI encoding and GPU preview
   - --filesystem=home            # rips, output folders, discs copied to disk
   - --filesystem=/media
@@ -280,10 +283,9 @@ modules:
       env:
         CARGO_HOME: /run/build/anvil/cargo
         CARGO_NET_OFFLINE: "true"
-        QMAKE: /usr/bin/qmake6
     build-commands:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
-      - cargo --offline build --release -p anvil-cli -p anvil-app
+      - cargo --offline build --release -p anvil-cli -p anvil-gui
       - install -Dm755 target/release/anvil /app/bin/anvil
       - install -Dm755 target/release/anvil-gui /app/bin/anvil-gui
       - install -Dm644 packaging/io.github.anvil_video.Anvil.desktop -t /app/share/applications/

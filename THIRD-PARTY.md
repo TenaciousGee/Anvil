@@ -6,25 +6,23 @@ Anvil does not link to any of the encoding tools below. It runs them as separate
 
 ## Built into the Anvil programs
 
-The Rust crates compiled into `anvil` and `anvil-gui` are all under permissive licences (MIT, Apache-2.0, BSD, ISC, Unicode-3.0, Zlib and similar), all compatible with the GPL. `cargo tree` and [`Cargo.lock`](Cargo.lock) list them with their versions; each crate's source is on [crates.io](https://crates.io).
+Apart from Slint, the Rust crates compiled into `anvil` and `anvil-gui` are under permissive licences (MIT, Apache-2.0, BSD, ISC, Unicode-3.0, Zlib and similar), all compatible with the GPL. `cargo tree` and [`Cargo.lock`](Cargo.lock) list them with their versions; each crate's source is on [crates.io](https://crates.io).
 
 | Component | Licence | Source |
 | --- | --- | --- |
-| CXX-Qt (Rust and Qt bindings) | MIT or Apache-2.0 | https://github.com/KDAB/cxx-qt |
+| Slint (the GUI toolkit, built into `anvil-gui`) | GPL-3.0-only, one of its three licence options | https://github.com/slint-ui/slint |
+| winit, femtovg, fontique, parley (used by Slint) | MIT or Apache-2.0 | https://crates.io |
+| rfd (file dialogs through xdg-desktop-portal) | MIT | https://github.com/PolyMeilex/rfd |
+
+Slint's GPL option is version 3 only, so `anvil-gui` as built is distributed under GPL-3.0; Anvil's own code stays GPL-3.0-or-later.
 
 ## Shipped in the AppImage
 
-| Component | Licence | Source |
-| --- | --- | --- |
-| Qt 6 (Core, Gui, Qml, Quick, Quick Controls 2, Wayland and X11 platform plugins) | LGPL-3.0 | https://download.qt.io/official_releases/qt/ |
-
-Qt is linked dynamically and its libraries sit unmodified in `usr/lib` inside the AppImage. Under the LGPL you may replace them with your own build of the same Qt version: extract the AppImage with `--appimage-extract`, swap the libraries in `squashfs-root/usr/lib` and start `squashfs-root/AppRun`. The text of the LGPL is at https://www.gnu.org/licenses/lgpl-3.0.html.
-
-The encoding tools are not in the AppImage; it uses the ones installed on your system.
+Only Anvil's two programs and these notices. The GUI uses the fontconfig, FreeType, X11 or Wayland and OpenGL libraries of your system, and the encoding tools installed on it.
 
 ## Shipped in the Flatpak
 
-The Flatpak builds these from source (the exact versions and commits are in [`packaging/flatpak/io.github.anvil_video.Anvil.yml`](packaging/flatpak/io.github.anvil_video.Anvil.yml)) and runs on the KDE Platform runtime, which provides Qt under the LGPL-3.0.
+The Flatpak builds these from source (the exact versions and commits are in [`packaging/flatpak/io.github.anvil_video.Anvil.yml`](packaging/flatpak/io.github.anvil_video.Anvil.yml)) and runs on the Freedesktop runtime.
 
 | Component | Licence | Source |
 | --- | --- | --- |
@@ -72,4 +70,4 @@ The Flatpak includes these, and `packaging/scripts/install-vs-plugins.py` (run b
 
 ## Getting the source
 
-Anvil's own source, including the scripts that build both packages, is in this repository. For the GPL and LGPL components shipped in the Flatpak, the manifest names the exact release or commit of each one, and `flatpak-builder` fetches exactly that source; for the AppImage, the Qt version is in the file names of `usr/lib/libQt6Core.so.*` inside it, and that release's source is at the Qt link above. If a link above stops working, open an issue and the source for any shipped version will be provided, as the GPL requires, for at least three years after that release.
+Anvil's own source, including the scripts that build both packages, is in this repository. For the GPL and LGPL components shipped in the Flatpak, the manifest names the exact release or commit of each one, and `flatpak-builder` fetches exactly that source. If a link above stops working, open an issue and the source for any shipped version will be provided, as the GPL requires, for at least three years after that release.

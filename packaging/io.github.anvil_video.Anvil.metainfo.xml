@@ -25,6 +25,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-04">
+      <description>
+        <p>The interface now uses Slint instead of Qt, with the same layout. GPU presets follow the encoders actually installed.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-12">
       <description>
         <p>First stable release: GPU encoders, x264 and rav1e, encoder option pages, Flatpak and AppImage.</p>
